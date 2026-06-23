@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gimbal">
+<title>ADAS Gimbal Control</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1e2127;
+    --accent: #3fa9f5;
+    --accent-dim: #2a6f9e;
+    --text: #e8eaed;
+    --text-dim: #9aa0a8;
+    --ok: #3fcf6e;
+    --err: #f5594a;
+    --border: #2c2f36;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 16px;
+    padding-bottom: 60px;
+  }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .sub { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 16px; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .panel h2 {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin: 0 0 10px;
+  }
+
+  .status-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
+  .dot.connected { background: var(--ok); }
+
+  button {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    border: none;
+    border-radius: 10px;
+    padding: 14px 10px;
+    color: var(--text);
+    background: var(--accent-dim);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active { transform: scale(0.97); }
+  button.primary { background: var(--accent); }
+  button.danger { background: #4a2222; color: var(--err); }
+  button.full { width: 100%; }
+  button small { display: block; font-weight: 400; font-size: 0.68rem; opacity: 0.8; margin-top: 2px; }
+
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  label { display: block; font-size: 0.78rem; color: var(--text-dim); margin-bottom: 4px; }
+  input[type="number"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 1rem;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+
+  .toggle-group {
+    display: flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .toggle-group input { display: none; }
+  .toggle-group label {
+    flex: 1; text-align: center; margin: 0; padding: 10px 0;
+    color: var(--text-dim); font-size: 0.85rem; font-weight: 600;
+  }
+  .toggle-group input:checked + label { background: var(--accent); color: #fff; }
+
+  .field-row { display: flex; gap: 8px; align-items: flex-start; }
+  .field-row > div:first-child { flex: 1; }
+  .field-row button { margin-top: 0; }
+
+  .readout {
+    display: flex; justify-content: space-between; font-size: 0.85rem;
+    color: var(--text-dim); padding: 4px 0; border-bottom: 1px solid var(--border);
+  }
+  .readout:last-child { border-bottom: none; }
+  .readout span:last-child { color: var(--text); font-weight: 600; }
+
+  #log {
+    background: #0c0d10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    height: 140px;
+    overflow-y: auto;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+
+<h1>ADAS Gimbal Control</h1>
+<div class="sub">Single-laser pan/tilt target positioning</div>
+
+<div class="panel">
+  <div class="status-row">
+    <div class="dot" id="dot"></div>
+    <div id="connText" style="flex:1;">Not connected</div>
+    <button id="btnConnect" class="primary">Connect</button>
+  </div>
+  <div class="readout"><span>Pan</span><span id="roPan">--</span></div>
+  <div class="readout"><span>Tilt</span><span id="roTilt">--</span></div>
+  <div class="readout"><span>Homed / Leveled / Cal</span><span id="roFlags">--</span></div>
+</div>
+
+<div class="panel">
+  <h2>Quick Position</h2>
+  <button id="btnHome" class="primary full" style="margin-bottom:8px;">Home (Pan + Level)</button>
+  <div class="grid3">
+    <button id="btnBackNeg" class="full">-180&deg;<small>Back</small></button>
+    <button id="btnCenter" class="full">0&deg;<small>Center</small></button>
+    <button id="btnBackPos" class="full">+180&deg;<small>Back</small></button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Custom Pan</h2>
+  <div class="toggle-group">
+    <input type="radio" name="panDir" id="panL" value="L">
+    <label for="panL">Left</label>
+    <input type="radio" name="panDir" id="panR" value="R" checked>
+    <label for="panR">Right</label>
+  </div>
+  <div class="field-row">
+    <div>
+      <label>Angle (0&ndash;180&deg;)</label>
+      <input type="number" id="panAngle" min="0" max="180" step="0.1" placeholder="0">
+    </div>
+    <button id="btnPanCustom">Go</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Aim at Target</h2>
+  <label>Bumper&ndash;to&ndash;axle offset (mm)</label>
+  <input type="number" id="offsetInput" min="0" step="1" placeholder="0">
+
+  <div class="toggle-group">
+    <input type="radio" name="xDir" id="dirL" value="L">
+    <label for="dirL">Left</label>
+    <input type="radio" name="xDir" id="dirC" value="C" checked>
+    <label for="dirC">Center</label>
+    <input type="radio" name="xDir" id="dirR" value="R">
+    <label for="dirR">Right</label>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <label>X &mdash; lateral (mm)</label>
+      <input type="number" id="xInput" min="0" step="1" placeholder="0">
+    </div>
+    <div>
+      <label>Y &mdash; forward from axle (mm)</label>
+      <input type="number" id="yInput" min="0" step="1" placeholder="0">
+    </div>
+  </div>
+  <button id="btnSend" class="primary full">Send Angles</button>
+</div>
+
+<div class="panel">
+  <h2>Motors</h2>
+  <div class="grid3">
+    <button id="btnHold" class="full">Hold</button>
+    <button id="btnRelease" class="full">Release</button>
+    <button id="btnStop" class="full danger">Stop</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Log</h2>
+  <div id="log"></div>
+  <div style="height:10px;"></div>
+  <button id="btnReset" class="full danger">Reset All Fields</button>
+</div>
+
+<script>
+const SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const RX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const TX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+
+let device = null, rxChar = null, txChar = null;
+
+const dot = document.getElementById('dot');
+const connText = document.getElementById('connText');
+const btnConnect = document.getElementById('btnConnect');
+const logEl = document.getElementById('log');
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  logEl.textContent += '[' + t + '] ' + msg + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setConnected(state) {
+  dot.classList.toggle('connected', state);
+  connText.textContent = state ? (device ? device.name : 'Connected') : 'Not connected';
+  btnConnect.textContent = state ? 'Disconnect' : 'Connect';
+}
+
+async function toggleConnect() {
+  if (device && device.gatt.connected) {
+    device.gatt.disconnect();
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: 'LaserCalc' }],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    rxChar = await service.getCharacteristic(RX_UUID);
+    txChar = await service.getCharacteristic(TX_UUID);
+    await txChar.startNotifications();
+    txChar.addEventListener('characteristicvaluechanged', onNotify);
+    setConnected(true);
+    log('Connected to ' + device.name);
+  } catch (err) {
+    log('Connect failed: ' + err);
+  }
+}
+
+function onDisconnected() {
+  setConnected(false);
+  log('Disconnected');
+}
+
+function onNotify(event) {
+  const value = new TextDecoder().decode(event.target.value);
+  log('< ' + value);
+  parseStatus(value);
+}
+
+function parseStatus(line) {
+  const panM = line.match(/pan=(-?[\d.]+)/);
+  const tiltM = line.match(/tilt=(-?[\d.]+)/);
+  const homedM = line.match(/homed=(\d)/);
+  const levelM = line.match(/leveled=(\d)/);
+  const calM = line.match(/cal=(\d)/);
+  if (panM) document.getElementById('roPan').textContent = panM[1] + '°';
+  if (tiltM) document.getElementById('roTilt').textContent = tiltM[1] + '°';
+  if (homedM || levelM || calM) {
+    document.getElementById('roFlags').textContent =
+      (homedM ? (homedM[1] === '1' ? 'Yes' : 'No') : '--') + ' / ' +
+      (levelM ? (levelM[1] === '1' ? 'Yes' : 'No') : '--') + ' / ' +
+      (calM ? (calM[1] === '1' ? 'Yes' : 'No') : '--');
+  }
+}
+
+async function sendCommand(cmd) {
+  if (!rxChar) { log('Not connected'); return; }
+  try {
+    await rxChar.writeValue(new TextEncoder().encode(cmd));
+    log('> ' + cmd);
+  } catch (err) {
+    log('Send failed: ' + err);
+  }
+}
+
+btnConnect.onclick = toggleConnect;
+document.getElementById('btnHome').onclick = () => sendCommand('HOME');
+document.getElementById('btnBackNeg').onclick = () => sendCommand('PAN:-180');
+document.getElementById('btnCenter').onclick = () => sendCommand('PAN:0');
+document.getElementById('btnBackPos').onclick = () => sendCommand('PAN:180');
+
+document.getElementById('btnPanCustom').onclick = () => {
+  const dir = document.querySelector('input[name="panDir"]:checked').value;
+  let deg = parseFloat(document.getElementById('panAngle').value) || 0;
+  if (dir === 'L') deg = -deg;
+  sendCommand('PAN:' + deg);
+};
+
+document.getElementById('btnSend').onclick = () => {
+  const dir = document.querySelector('input[name="xDir"]:checked').value;
+  let x = parseFloat(document.getElementById('xInput').value) || 0;
+  if (dir === 'L') x = -x;
+  if (dir === 'C') x = 0;
+  const y = parseFloat(document.getElementById('yInput').value) || 0;
+  const offset = parseFloat(document.getElementById('offsetInput').value) || 0;
+  sendCommand('AIM:' + x + ',' + y + ',' + offset + ',1000');
+};
+
+document.getElementById('btnHold').onclick = () => sendCommand('HOLD');
+document.getElementById('btnRelease').onclick = () => sendCommand('RELEASE');
+document.getElementById('btnStop').onclick = () => sendCommand('STOP');
+document.getElementById('btnReset').onclick = resetAllFields;
+
+function resetAllFields() {
+  document.getElementById('offsetInput').value = '';
+  document.getElementById('xInput').value = '';
+  document.getElementById('yInput').value = '';
+  document.getElementById('panAngle').value = '';
+  document.getElementById('dirC').checked = true;
+  document.getElementById('panR').checked = true;
+  log('Fields reset');
+}
+
+// Safety: force-reset every time the app is opened or resumed, same as LaserCalc
+window.addEventListener('pageshow', resetAllFields);
+
+if (!navigator.bluetooth) {
+  log('Web Bluetooth not available — use Chrome (Android) or Bluefy (iPhone).');
+}
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+      .then(r => console.log('SW registered:', r.scope))
+      .catch(e => console.warn('SW failed:', e));
+  });
+}
+</script>
+</body>
+</html>
